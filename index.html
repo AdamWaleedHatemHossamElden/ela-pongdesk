@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101e3a" />
+    <title>PongDesk · Erasmus Life Athens</title>
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script src="engine.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap top">
+        <div class="brand">
+          <img src="mark.svg" alt="" width="42" height="42" /><span>PONG<b>DESK</b></span>
+        </div>
+        <nav aria-label="Tournament sections" id="nav"></nav>
+        <div class="tools">
+          <span id="save" role="status"></span>
+          <button
+            class="icon"
+            data-do="undo"
+            id="undo"
+            aria-label="Undo last action"
+            title="Undo last action"
+          ></button>
+          <button class="icon" data-do="menu" aria-label="Event menu" title="Event menu" id="menu"></button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <div id="notice" hidden></div>
+      <div id="hero"></div>
+      <div id="stage"></div>
+      <noscript>Enable JavaScript to run the tournament.</noscript>
+    </main>
+    <dialog id="modal" aria-labelledby="modal-title"></dialog>
+    <input type="file" id="file" accept=".json,application/json" hidden />
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>
