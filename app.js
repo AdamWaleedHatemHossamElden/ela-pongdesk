@@ -1,5 +1,14 @@
 "use strict";
 const paths = {
+  screen: "M2 4h20v13H2zM8 21h8m-4-4v4",
+  expand: "M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6",
+  shrink: "M9 3v6H3m12-6v6h6M3 15h6v6m6 0v-6h6",
+  sun: "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4",
+  moon: "M21 14A9 9 0 0 1 10 3 9 9 0 1 0 21 14z",
+  pause: "M8 4v16M16 4v16",
+  ban: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M5 5l14 14",
+  folder: "M3 5h7l3 3h8v12H3z",
+
   teams:
     "M15 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M8.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M16 3a4 4 0 0 1 0 8m2 4a4 4 0 0 1 4 4v2",
   tables: "M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z",
@@ -141,7 +150,7 @@ function commit(next, target = view, remember = false) {
   data = next;
   board = computed;
   store();
-  view = board?.complete && target === "tables" ? "trophy" : target;
+  view = board?.complete && (target === "tables" || target === "bracket") ? "trophy" : target;
   render();
   if (changeScreen) window.scrollTo(0, 0);
 }
@@ -155,7 +164,14 @@ function undo() {
       commit({ ...data, actions: data.actions.slice(0, -1) }, "tables");
       flash("Last action undone");
     };
-    if (last.type === "win")
+    if (["correct", "dq"].includes(last.type))
+      confirmBox(
+        "Undo last change?",
+        "Restore the bracket and all table assignments to just before this change?",
+        "Undo change",
+        back,
+      );
+    else if (last.type === "win")
       confirmBox(
         "Undo result?",
         `Reopen match ${last.id} and withdraw the win for ${data.names[last.team]}?`,
@@ -182,7 +198,7 @@ function dialog(title, content, button, onSubmit) {
   const field = modal.querySelector("input,textarea");
   if (field) {
     field.focus();
-    if (field.type === "text") field.select();
+    if (field.type === "text" || field.type === "search") field.select();
   }
 }
 function confirmBox(title, message, button, fn) {
@@ -193,8 +209,9 @@ function showError(e) {
   else flash(e.message);
 }
 function render() {
+  const scroll = getTreeScroll();
   const nav = [
-    ["teams", "Registration"],
+    ["teams", board ? "Teams" : "Registration"],
     ["tables", "Tables"],
     ["bracket", "Bracket"],
     ["trophy", "Results"],
@@ -205,6 +222,7 @@ function render() {
   $("undo").innerHTML = icon("undo");
   $("undo").disabled = (!previous.length && !board) || stale || damaged;
   $("menu").innerHTML = icon("menu");
+  updateTools();
   $("save").innerHTML =
     icon("saved") +
     "<span>" +
@@ -213,7 +231,7 @@ function render() {
   const notice = $("notice");
   notice.hidden = !(demo || stale || damaged || !storageOK);
   notice.innerHTML = demo
-    ? "Practice event · Changes here won’t affect your tournament." + btn("leave", "Exit practice")
+    ? "Practice event · Your tournament is unchanged." + btn("leave", "Exit practice")
     : stale
       ? "This event changed in another tab. Reload to continue." + btn("reload", "Reload")
       : damaged
@@ -239,11 +257,13 @@ function render() {
  <div class="banner-heading"><span class="status"><i></i>${state}</span><span class="host">Erasmus Life Athens</span></div>
  <h1>Beer Pong Tournament</h1>
  <div class="meta">${date}<span class="divider"></span>${icon("clock")} 21:00 – 21:45 <span class="time-note">registration</span></div></section>`
-      : `<div class="summary line"><div><div class="kicker">Beer Pong · ${dateLabel(data.date)}</div><h1>${{ tables: "Table control", bracket: "Tournament bracket", trophy: "Tournament results" }[view]}</h1></div><div class="summary-tools">${board ? `<span class="sub">${board.finished.length} / ${board.total} matches played</span>` : ""}${view === "tables" && board && !board.complete ? btn("adjust", "Tables · " + board.tables.length, "gear") : view === "trophy" && board?.complete ? btn("csv", "Export CSV", "download", "primary") : ""}</div></div>`;
+      : heading();
   if (view !== "teams" && !board) {
     $("stage").innerHTML =
       `<div class="card waiting">${icon(view)}<h2>${view === "tables" ? "No matches assigned" : view === "bracket" ? "No draw yet" : "No results yet"}</h2><p>Add your teams and start the tournament to see ${view === "trophy" ? "results" : "the draw"}.</p>${btn("tab:teams", "Back to registration", "teams", "primary")}${btn("practice", "Try a practice event", "play", "link")}</div>`;
   } else ({ teams: registration, tables: tablesView, bracket: bracketView, trophy: resultsView })[view]();
+  restoreTreeScroll(scroll);
+  updateScreen();
 }
 function stepper(count, live = false) {
   return `<div class="line step"><strong>Tables</strong><div class="stepper">${small("minus", "Remove table", "minus", count <= 1 || (live && board.tables.at(-1)?.status === "playing"))}<b id="count">${count}</b>${small("plus", "Add table", "plus", count >= 32)}</div></div>`;
@@ -284,7 +304,7 @@ function renderNames() {
     names
       .map(
         ({ name, id }) =>
-          `<div class="roster-row"><span class="index">${String(id + 1).padStart(2, "0")}</span><strong>${esc(name)}</strong>${small("edit:" + id, "Edit " + name, "edit")}${board ? "" : small("remove:" + id, "Remove " + name, "trash")}</div>`,
+          `<div class="roster-row"><span class="index">${String(id + 1).padStart(2, "0")}</span><strong>${board ? btn("profile:" + id, esc(name), "", "name-link") : esc(name)}</strong>${small("edit:" + id, "Edit " + name, "edit")}${board ? "" : small("remove:" + id, "Remove " + name, "trash")}</div>`,
       )
       .join("") || '<p class="hint">No team matches this search.</p>';
 }
@@ -307,76 +327,11 @@ function addNames(raw, edit = -1) {
     if ($("names")) $("names").scrollTop = 0;
   }
 }
-function sideName(m, i) {
-  const input = m.inputs[i];
-  if (input.source && !["done", "bye"].includes(input.source.status))
-    return (input.side === "winner" ? "Winner" : "Loser") + " of #" + input.source.id;
-  const id = input.source ? input.source[input.side] : input.seed;
-  return id == null ? "Bye" : esc(data.names[id]);
-}
-const matchTitle = (m) => `#${m.id} · ${m.title}`;
-function pair(m) {
-  return `<div class="pair">${sideName(m, 0)}<span>vs</span>${sideName(m, 1)}</div>`;
-}
-function tableCard(m, i) {
-  const live = m?.status === "playing";
-  return `<article class="card table-card ${live ? "live" : ""}">
- <div class="line"><h2>Table ${i + 1}</h2><span class="pill ${m ? (live ? "green" : "yellow") : ""}">${m ? (live ? "Playing" : "Ready") : "Free"}</span></div>
- ${
-   m
-     ? `<div class="sub">${matchTitle(m)}</div>${pair(m)}
- <div class="buttons">${live ? btn("choose:" + m.id, "Select winner", "trophy", "primary wide") : btn("play:" + m.id, "Start match", "play", "dark wide") + (board.queue.length ? btn("skip:" + m.id, "Next", "shuffle", "secondary", 'title="Call the next match and return this one to the queue"') : "")}</div>`
-     : `<div class="idle">${icon("table")}${board.complete ? "Finished" : "Waiting for a matchup"}</div>`
- }
- </article>`;
-}
-function tablesView() {
-  const queue = board.queue;
-  $("stage").innerHTML = `<div class="table-grid">${board.tables.map(tableCard).join("")}</div>
- <div class="activity"><section class="card"><h2>${icon("list")}Up next <span class="badge">${queue.length}</span></h2>
- ${queue.length ? `<div class="scroll">${queue.map((m) => `<div class="queue-row"><span class="index">#${m.id}</span>${pair(m)}<span class="sub">${m.title}</span></div>`).join("")}</div>` : `<p class="copy">${board.complete ? "All matches are complete." : "Ready matches will be assigned as tables open up."}</p>`}</section>
- <section class="card"><h2>${icon("clock")}Recent winners</h2>
- ${
-   board.finished.length
-     ? data.actions
-         .filter((a) => a.type === "win")
-         .slice(-6)
-         .reverse()
-         .map((a) => {
-           const m = board.matches[a.id - 1];
-           return `<div class="result-line">${icon("check")}<strong>${esc(data.names[m.winner])}</strong><span class="sub">#${m.id} · Table ${m.table}</span></div>`;
-         })
-         .join("")
-     : '<p class="copy">Winners appear here as you record results.</p>'
- }</section></div>`;
-}
-function bracketGame(m) {
-  const tag = {
-    done: "Finalised",
-    playing: "Playing · T" + m.table,
-    ready: "Ready · T" + m.table,
-    queued: "Queued",
-    waiting: "Waiting",
-    bye: "Bye",
-  }[m.status];
-  return `<div class="fixture ${m.status}"><div class="line"><span>#${m.id}</span><span>${tag}</span></div>
- ${[0, 1]
-   .map((i) => {
-     const won = m.winner != null && m.teams[i] === m.winner;
-     return `<div class="side ${won ? "won" : ""}"><span title="${sideName(m, i)}">${sideName(m, i)}</span>${won ? icon("check") : ""}</div>`;
-   })
-   .join("")}</div>`;
-}
-function bracketView() {
-  $("stage").innerHTML =
-    `<div class="card tree" tabindex="0" aria-label="Bracket, scroll horizontally for later rounds">${board.rounds.map((round) => `<div class="round"><h3>${round.title}</h3>${round.games.map((m) => `<div class="slot">${bracketGame(m)}</div>`).join("")}</div>`).join("")}</div>
- ${board.placements.length ? `<section class="card play-offs"><h2>${icon("trophy")}Placement matches</h2><div class="table-grid">${board.placements.map((m) => `<div><h3>${m.title}</h3>${bracketGame(m)}</div>`).join("")}</div></section>` : ""}`;
-}
 const points = (place) => [0, 10, 7, 5, 3, 2, 1, 1, 1, 1, 1][place] || 0;
 function resultsView() {
   $("stage").innerHTML = `<section class="card results">
  <div class="line"><h2>${icon("trophy")}${board.complete ? "Final standings" : "Confirmed places"}</h2>${board.complete ? btn("print", "Print / PDF", "print") : btn("tab:tables", "Back to tables", "tables")}</div>
- ${board.results.length ? `<table><thead><tr><th>Place</th><th>Team</th><th>Points</th></tr></thead><tbody>${board.results.map((t) => `<tr><td><span class="medal medal-${t.place}">${t.place}</span></td><td>${esc(t.name)}</td><td>${points(t.place)}</td></tr>`).join("")}</tbody></table>` : '<p class="copy">No places decided yet. Finish matches on the Tables screen to see results.</p>'}</section>
+ ${board.results.length ? `<table><thead><tr><th>Place</th><th>Team</th><th class="record-col">Record</th><th>Points</th></tr></thead><tbody>${board.results.map((t) => `<tr><td><span class="medal medal-${t.place}">${t.place}</span></td><td>${btn("profile:" + t.id, esc(t.name), "", "name-link")}</td><td class="record-col">${teamRecord(t.id)}</td><td>${points(t.place)}</td></tr>`).join("")}</tbody></table>` : '<p class="copy">No places decided yet. Finish matches on the Tables screen to see results.</p>'}</section>
  ${board.complete ? `<div class="end below">${btn("backup", "Save backup", "download")}${btn("reset", "New tournament", "plus", "dark")}</div>` : ""}`;
 }
 function download(body, type, ext) {
@@ -400,13 +355,13 @@ function eventMenu() {
   const item = (a, label, ic) => btn(a, label, ic, "menu-row");
   dialog(
     "Event menu",
-    `<div class="menu-items">${item("backup", "Download backup", "download")}${demo ? item("leave", "Exit practice", "close") : item("restore", "Restore from backup", "upload") + item("practice", "Practice event", "play")}${item("reset", "New tournament", "plus")}</div>
+    `<div class="menu-items">${board ? item("history", "Match history", "clock") + item("screen", "Open spectator display", "screen") : ""}${item("backup", "Download backup", "download")}${demo ? item("leave", "Exit practice", "close") : item("restore", "Restore from backup", "upload") + item("archives", "Tournament history", "folder") + item("practice", "Practice event", "play")}${item("reset", "New tournament", "plus")}</div>
  <p class="copy">This event is stored only in this browser on this device. Save a backup before switching laptops or clearing browser data.</p>`,
   );
 }
 let realEvent;
 function practice() {
-  realEvent = { data, view, previous, filter };
+  if (!demo) realEvent = { data, view, previous, filter };
   demo = true;
   previous = [];
   filter = "";
@@ -442,17 +397,20 @@ function leavePractice() {
 }
 function replaceEvent(next) {
   preventConflict();
+  if (!demo && !damaged && data.names.length) archiveCurrent();
   damaged = false;
   previous = [];
   filter = "";
   commit(next, !next.seeds ? "teams" : Pong.tournament(next).complete ? "trophy" : "tables");
 }
 function replacePrompt(next, heading, ok) {
-  const explanation = damaged
-    ? "This replaces the unreadable data."
-    : data.names.length
-      ? "This replaces the current event on this device. Download a backup first if you want to keep it."
-      : "";
+  const explanation = demo
+    ? "This replaces the practice event only."
+    : damaged
+      ? "This replaces the unreadable data."
+      : data.names.length
+        ? "The current event will be saved in Tournament history before it is replaced."
+        : "";
   dialog(
     heading,
     `<p class="copy">${esc(dateLabel(next.date))} · ${next.names.length} teams</p><p class="copy">${explanation}</p>${data.names.length || damaged ? btn(damaged ? "raw" : "backup", "Download current backup", "download", "link") : ""}`,
@@ -463,6 +421,7 @@ function replacePrompt(next, heading, ok) {
 function act(action) {
   const [op, arg] = action.split(":");
   const id = Number(arg);
+  if (handleDesk(op, id, arg, action)) return;
   switch (op) {
     case "tab":
       view = arg;
@@ -522,19 +481,11 @@ function act(action) {
     case "play":
       run({ type: "start", id });
       break;
-    case "skip":
-      confirmBox(
-        "Call the next match?",
-        "This match will go back into the queue. The next available pair will take this table.",
-        "Call next",
-        () => run({ type: "skip", id }),
-      );
-      break;
     case "choose": {
       const m = board.matches[id - 1];
       dialog(
-        "Who won on Table " + m.table + "?",
-        `<p class="copy">${matchTitle(m)}</p><div class="winners">${m.teams.map((team) => btn("win:" + m.id + ":" + team, esc(data.names[team]), "trophy", "secondary wide")).join("")}</div>${btn("cancel", "Cancel", "", "link")}`,
+        "Report score · Table " + m.table,
+        `<p class="copy">${matchTitle(m)} · Select the winning team.</p><div class="winners">${m.teams.map((team) => btn("win:" + m.id + ":" + team, esc(data.names[team]), "trophy", "secondary wide")).join("")}</div>${btn("cancel", "Cancel", "", "link")}`,
       );
       break;
     }
@@ -615,6 +566,8 @@ document.addEventListener("click", (e) => {
   }
 });
 document.addEventListener("input", (e) => {
+  if (e.target.id === "lookup") showTeams();
+  if (e.target.id === "past-filter") showPast();
   if (e.target.id === "name") $("error").textContent = "";
   if (e.target.id === "filter") {
     filter = e.target.value;
@@ -639,8 +592,6 @@ document.addEventListener("submit", (e) => {
     }
   }
 });
-render();
-
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   navigator.serviceWorker
     .register("./sw.js")

@@ -1,12 +1,14 @@
 // Cache only this app's static files. Never intercept other GitHub Pages projects.
 const prefix = "ela-pongdesk-static-";
-const cacheName = prefix + "1";
+const cacheName = prefix + "2";
 const root = self.registration.scope;
 const urls = [
   "./",
   "index.html",
   "style.css",
   "app.js",
+  "desk.css",
+  "desk.js",
   "engine.js",
   "mark.svg",
   "banner.svg",
@@ -18,7 +20,11 @@ const urls = [
   "fonts/barlow-condensed-latin-900-italic.woff2",
 ].map((path) => new URL(path, root).href);
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(urls)));
+  event.waitUntil(
+    caches
+      .open(cacheName)
+      .then((cache) => cache.addAll(urls.map((url) => new Request(url, { cache: "reload" })))),
+  );
 });
 self.addEventListener("activate", (event) => {
   event.waitUntil(

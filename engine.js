@@ -102,10 +102,33 @@ const Pong = (() => {
     let tables = Array(data.tables).fill(null);
     const queue = [];
     const done = (m) => m.status === "done" || m.status === "bye";
-    function refresh() {
+    // Corrections propagate in topological order. Only invalidate a downstream
+    // pairing if its actual competitors change, preserving other tables.
+    function detach(m) {
+      const index = queue.indexOf(m);
+      if (index >= 0) queue.splice(index, 1);
+      if (m.table && tables[m.table - 1] === m) tables[m.table - 1] = null;
+    }
+    function refresh(correcting = false) {
       for (const m of matches) {
-        if (m.status !== "waiting" || m.inputs.some((i) => i.source && !done(i.source))) continue;
-        m.teams = m.inputs.map((i) => (i.source ? i.source[i.side] : i.seed));
+        if (!correcting && m.status !== "waiting") continue;
+        const inputs = m.inputs.map(entrant);
+        if (m.status !== "waiting") {
+          if (inputs.every((id, i) => id === m.teams[i])) continue;
+          detach(m);
+          Object.assign(m, {
+            status: "waiting",
+            table: null,
+            teams: undefined,
+            winner: undefined,
+            loser: undefined,
+            forfeit: false,
+            recalled: false,
+            sequence: undefined,
+          });
+        }
+        if (inputs.includes(undefined)) continue;
+        m.teams = inputs;
         if (m.teams.includes(null)) {
           m.status = "bye";
           m.winner = m.teams[0] ?? m.teams[1];
@@ -116,7 +139,7 @@ const Pong = (() => {
         }
       }
       // Existing assignments stay on their tables. Only fill free tables.
-      queue.sort((a, b) => a.priority - b.priority);
+      queue.sort((a, b) => Number(!!b.recalled) - Number(!!a.recalled) || a.priority - b.priority);
       tables.forEach((m, i) => {
         if (!m && queue.length) {
           const next = queue.shift();
@@ -127,7 +150,7 @@ const Pong = (() => {
       });
     }
     refresh();
-    for (const action of data.actions) {
+    for (const [sequence, action] of data.actions.entries()) {
       check(action && typeof action === "object");
       if (action.type === "resize") {
         check(validCount(action.count));
@@ -148,6 +171,37 @@ const Pong = (() => {
         continue;
       }
       const m = matches[action.id - 1];
+      check(m && m.id === action.id);
+      if (action.type === "hold") {
+        check(["playing", "ready", "queued"].includes(m.status), "Cannot postpone this match.");
+        detach(m);
+        Object.assign(m, { table: null, status: "held", recalled: false });
+        refresh();
+        continue;
+      }
+      if (action.type === "recall") {
+        check(m.status === "held");
+        m.recalled = true;
+        m.status = "queued";
+        queue.push(m);
+        refresh();
+        continue;
+      }
+      if (action.type === "correct" || action.type === "dq") {
+        const correcting = action.type === "correct";
+        check(correcting ? m.status === "done" : ["ready", "queued", "held", "playing"].includes(m.status));
+        check(m.teams.includes(action.team));
+        if (!correcting) detach(m);
+        Object.assign(m, {
+          winner: action.team,
+          loser: m.teams.find((t) => t !== action.team),
+          status: "done",
+          forfeit: !correcting || action.forfeit === true,
+          sequence,
+        });
+        refresh(correcting);
+        continue;
+      }
       check(
         m && m.id === action.id && m.table && tables[m.table - 1] === m,
         "This match is no longer assigned.",
@@ -172,6 +226,7 @@ const Pong = (() => {
         m.winner = action.team;
         m.loser = m.teams.find((t) => t !== m.winner);
         m.status = "done";
+        m.sequence = sequence;
         tables[m.table - 1] = null;
         refresh();
       }
@@ -188,18 +243,39 @@ const Pong = (() => {
         setRank(m.winner, m.place);
         setRank(m.loser, m.place + 1);
       }
-    const finished = matches.filter((m) => m.status === "done");
-    const total =
-      data.names.length -
-      1 +
-      Number(data.names.length >= 4) +
-      Math.max(0, Math.min(4, data.names.length - 4) - 1);
+    const finished = matches.filter((m) => m.status === "done").sort((a, b) => b.sequence - a.sequence);
+    const held = matches.filter((m) => m.status === "held");
+    const dq = new Set(finished.filter((m) => m.forfeit).map((m) => m.loser));
+    for (const id of dq) ranks.set(id, "DQ");
+    // A missing quarter- or semifinalist also leaves a bye in the playoffs.
+    const quarterLosers = rounds.at(-3)?.games.filter((m) => m.status !== "bye" && !m.forfeit).length || 0;
+    const semiLosers = rounds.at(-2)?.games.filter((m) => m.status !== "bye" && !m.forfeit).length || 0;
+    const total = data.names.length - 1 + Number(semiLosers === 2) + Math.max(0, quarterLosers - 1);
     const complete = matches.every(done);
     const results = Array.from(ranks, ([id, place]) => ({ id, place, name: data.names[id] })).sort(
-      (a, b) => a.place - b.place || a.name.localeCompare(b.name, "en"),
+      (a, b) =>
+        (Number(a.place) || Infinity) - (Number(b.place) || Infinity) || a.name.localeCompare(b.name, "en"),
     );
-    return { matches, rounds, placements, tables, queue, finished, total, complete, results };
+    return { matches, rounds, placements, tables, queue, held, finished, total, complete, results };
   }
-  return { key, clean, empty, shuffle, tournament };
+  function entrant(input) {
+    if (!input.source) return input.seed;
+    if (input.side === "loser" && input.source.forfeit) return null;
+    return input.source[input.side];
+  }
+  function correction(data, board, id, team, forfeit = false) {
+    const action = { type: "correct", id, team, forfeit };
+    const next = { ...data, actions: [...data.actions, action] };
+    const preview = tournament(next);
+    const affected = board.matches.filter(
+      (m) =>
+        m.id !== id &&
+        m.teams &&
+        m.status !== "bye" &&
+        m.teams.some((t, i) => preview.matches[m.id - 1].teams?.[i] !== t),
+    );
+    return { next, affected };
+  }
+  return { key, clean, empty, shuffle, tournament, entrant, correction };
 })();
 if (typeof module !== "undefined") module.exports = Pong;
