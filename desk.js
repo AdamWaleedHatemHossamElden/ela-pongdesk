@@ -390,7 +390,7 @@ function archiveDetails(index) {
   dialog(
     dateLabel(entry.date),
     `<p class="copy">${entry.names.length} teams${t ? " · " + t.finished.length + " matches complete" : ""}</p>
- <div id="hits">${t?.results.length ? t.results.map((r) => `<div class="hit"><strong>${r.place} · ${esc(r.name)}</strong><span>${points(r.place)} pts</span></div>`).join("") : entry.names.map((n) => '<div class="hit">' + esc(n) + "</div>").join("")}</div>
+ <div id="hits">${t?.results.length ? t.results.map((r) => `<div class="hit"><strong>${r.place} · ${esc(r.name)}</strong><span>${pointLabel(r.place)}</span></div>`).join("") : entry.names.map((n) => '<div class="hit">' + esc(n) + "</div>").join("")}</div>
  <div class="end">${btn("archives", "Back")}${btn("reopen:" + index, "Reopen event", "folder", "primary")}</div>`,
   );
 }

@@ -279,7 +279,7 @@ const Cloud = (() => {
       results
         .map(
           (r) =>
-            `<div class="hit"><strong>${esc(String(r.place))} · ${esc(r.name)}</strong><span>${points(r.place)} pts</span></div>`,
+            `<div class="hit"><strong>${esc(String(r.place))} · ${esc(r.name)}</strong><span>${pointLabel(r.place)}</span></div>`,
         )
         .join("") +
       "</div>"

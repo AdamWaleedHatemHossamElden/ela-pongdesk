@@ -330,6 +330,7 @@ function addNames(raw, edit = -1) {
   }
 }
 const points = (place) => [0, 10, 7, 5, 3, 2, 1, 1, 1, 1, 1][place] || 0;
+const pointLabel = (place) => points(place) === 1 ? "1 pt" : points(place) + " pts";
 function resultsView() {
   $("stage").innerHTML = `<section class="card results">
  <div class="line"><h2>${icon("trophy")}${board.complete ? "Final standings" : "Confirmed places"}</h2>${board.complete ? btn("print", "Print / PDF", "print") : btn("tab:tables", "Back to tables", "tables")}</div>
