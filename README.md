@@ -1,6 +1,6 @@
 # PongDesk
 
-A static single-laptop organiser for Erasmus Life Athens Beer Pong. It has no backend, third-party scripts, sign-in or connection to the season leaderboard.
+An offline-first organiser for Erasmus Life Athens Beer Pong. Optional Supabase sign-in adds shared tournament history. Scores are never posted to the season leaderboard automatically.
 
 ## Run a Tuesday event
 
@@ -23,6 +23,27 @@ Use one tab on one device. The active event autosaves locally. Local files, the 
 
 Open the published site online before attending the venue so the service worker can cache the app for offline reloads. For an entirely local copy, open index.html in a browser with the whole folder available. Avoid private windows, which discard storage at the end of a session.
 
+## Tournament history
+
+Open **⋯ → Tournament history**. **This laptop** opens previous local snapshots. **Challonge** lists the ten events from 13 October to 15 December 2026 using the published scoring places from the [ELA leaderboard](https://github.com/AdamWaleedHatemHossamElden/ela-beer-pong/blob/f6bac5e7cbfa7635640f9f03efc45175bc18c382/results.js). These are read-only records with links to the original brackets. They do not include every entrant or match.
+
+### Shared events
+
+The **Shared** tab and **Organiser sign-in** appear when a Supabase project is configured. Approved ELA organisers can see and edit the same shared events. Use a trusted computer. Local copies remain on the laptop after signing out.
+
+1. Choose **⋯ → Organiser sign-in**. Choose **Sync this tournament** and confirm for each new event you want to share. Existing laptop archives and practice tournaments stay local. To share an old local event, reopen it first.
+2. Play normally. Changes are stored locally and sent automatically. If offline, keep working on that laptop. Reconnect and sign in again if necessary. Wait for **Synced** before changing laptops. Keep separate JSON backups.
+3. On the other laptop, open **Tournament history → Shared**, refresh the list and select the event. **Resume event** restores the bracket and table assignments. Use one device at a time. An already open copy does not receive live updates.
+4. If two laptops change the same event, the later save stops. Download a backup. Review the shared version or use **Save as a separate event**. Opening a different tournament moves unsent changes into local history and stops sending them.
+
+### Set up the database once
+
+- Apply `supabase/migrations/20261220000100_pongdesk.sql` to a dedicated project. Use the Data API with the public schema exposed. The database only grants event access to listed user IDs. No anonymous or self-service membership.
+- Create a confirmed email/password account for each authorised organiser under Authentication → Users. Verify the person's identity and UUID. A project administrator grants access with `insert into public.pong_organisers(user_id) values ('<verified UUID>');`. Revoke it by removing that membership row. Do not commit credentials, account lists, service keys or database passwords.
+- Set `cloud-config.js` to the HTTPS project URL and its public `sb_publishable_` key. Increment the cache version in `sw.js` when publishing. Close older tabs and reopen online to update the cache.
+- The app stores the session in tab session storage and a local event copy in browser storage. Only static files are cached by the service worker. All pages on the same GitHub Pages origin should be trusted. Use an isolated site origin if sharing the domain with unrelated code.
+- An admin can retrieve the last 20 previous saves per event from `pong_private.revisions`. Export the payload as JSON for local restore. These snapshots share the database and cannot replace independent backups.
+
 ## Development
 
-Plain HTML, CSS and JavaScript. No build or runtime dependencies. Run `node --test tests/engine.test.cjs` with Node 22 or later. Serve the repository root via GitHub Pages. Increment the cache name in sw.js when shipping changes to cached files. DM Sans and Barlow Condensed are bundled locally under their included SIL Open Font Licenses.
+Static HTML, CSS and JavaScript, with a local copy of @supabase/supabase-js 2.120.1 (MIT) from its npm UMD distribution. No build step. Run `npm ci` then `npm test` on Node 22 or later. The database suite uses embedded PostgreSQL via PGlite. Integration tests use the real JavaScript client and simulated network responses. They never contact a production project. Run `node --test tests/engine.test.cjs` for the dependency-free bracket tests. Serve the repository root via GitHub Pages. Increment the cache name in sw.js when shipping changes to cached files. DM Sans and Barlow Condensed are bundled locally under their included SIL Open Font Licenses.

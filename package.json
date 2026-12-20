@@ -1,0 +1,11 @@
+{
+  "name": "ela-pongdesk",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/engine.test.cjs tests/cloud.test.cjs tests/database.test.cjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "jsdom": "26.1.0"
+  }
+}

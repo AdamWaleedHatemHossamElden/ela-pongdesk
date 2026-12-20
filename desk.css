@@ -865,3 +865,33 @@ dialog[open] {
     border: 1px solid #888;
   }
 }
+.history-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 14px 0;
+}
+.history-tabs button {
+  flex: 1 1 auto;
+  padding: 8px 10px;
+  min-height: 36px;
+}
+.event-history .hit > span {
+  text-align: right;
+  color: var(--soft);
+}
+.event-history .hit > strong {
+  flex-shrink: 0;
+  max-width: 75%;
+}
+#save.pending,
+[data-theme] #save.pending .i {
+  color: var(--amber);
+}
+#sync-note {
+  overflow-wrap: anywhere;
+}
+#cloud-email,
+#cloud-password {
+  margin: 5px 0 14px;
+}

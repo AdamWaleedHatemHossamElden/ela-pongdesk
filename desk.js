@@ -369,13 +369,13 @@ function archives() {
   const list = getArchives();
   dialog(
     "Tournament history",
-    `<p class="copy">Previous events saved in this browser. Choose an event to review or reopen it.</p><div id="hits">${
+    `${Cloud.nav("local-history")}<p class="copy">Previous events saved in this browser. Choose an event to review or reopen it.</p><div class="event-history" id="hits">${
       list
         .map((item, i) => {
           const t = Pong.tournament(item);
           return btn(
             "past:" + i,
-            `<strong>${dateLabel(item.date)}</strong><span>${item.names.length} teams · ${t?.complete ? "Complete" : t ? "In progress" : "Registration"}</span>`,
+            `<strong>${dateLabel(item.date)}</strong><span>${item.names.length} teams · ${t?.complete ? "Winner · " + esc(t.results[0].name) : t ? "In progress" : "Registration"}</span>`,
             "",
             "hit",
           );
@@ -491,7 +491,8 @@ function handleDesk(op, id, arg, action) {
       showPast();
       break;
     case "archives":
-      archives();
+      if (getArchives().length) archives();
+      else Cloud.actOn("published");
       break;
     case "past":
       archiveDetails(id);
@@ -588,3 +589,4 @@ window.addEventListener("pagehide", () => {
   if (screenWindow && !screenWindow.closed) screenWindow.close();
 });
 render();
+Cloud.boot();

@@ -89,7 +89,7 @@ function read() {
     try {
       const raw = JSON.parse(saved);
       board = Pong.tournament(raw);
-      data = raw;
+      data = Cloud.readLocal(raw);
     } catch {
       damaged = true;
     }
@@ -108,7 +108,7 @@ function flash(message) {
 }
 function store() {
   if (demo) return;
-  const json = JSON.stringify(data);
+  const json = JSON.stringify(Cloud.local(data));
   try {
     if (localStorage.getItem(storageKey) !== saved) {
       stale = true;
@@ -138,7 +138,7 @@ function preventConflict() {
     throw Error("Event changed in another tab. Reload before editing.");
   }
 }
-function commit(next, target = view, remember = false) {
+function commit(next, target = view, remember = false, opening = false) {
   preventConflict();
   const computed = Pong.tournament(next);
   const changeScreen =
@@ -149,6 +149,7 @@ function commit(next, target = view, remember = false) {
   }
   data = next;
   board = computed;
+  if (!opening) Cloud.onEdit();
   store();
   view = board?.complete && (target === "tables" || target === "bracket") ? "trophy" : target;
   render();
@@ -223,10 +224,11 @@ function render() {
   $("undo").disabled = (!previous.length && !board) || stale || damaged;
   $("menu").innerHTML = icon("menu");
   updateTools();
+  $("save").classList.toggle("pending", !demo && Cloud.pending());
   $("save").innerHTML =
     icon("saved") +
     "<span>" +
-    (demo ? "Practice" : storageOK && !damaged && !stale ? "Saved locally" : "Unsaved") +
+    (demo ? "Practice" : storageOK && !damaged && !stale ? Cloud.status() : "Unsaved") +
     "</span>";
   const notice = $("notice");
   notice.hidden = !(demo || stale || damaged || !storageOK);
@@ -355,8 +357,8 @@ function eventMenu() {
   const item = (a, label, ic) => btn(a, label, ic, "menu-row");
   dialog(
     "Event menu",
-    `<div class="menu-items">${board ? item("history", "Match history", "clock") + item("screen", "Open spectator display", "screen") : ""}${item("backup", "Download backup", "download")}${demo ? item("leave", "Exit practice", "close") : item("restore", "Restore from backup", "upload") + item("archives", "Tournament history", "folder") + item("practice", "Practice event", "play")}${item("reset", "New tournament", "plus")}</div>
- <p class="copy">This event is stored only in this browser on this device. Save a backup before switching laptops or clearing browser data.</p>`,
+    `<div class="menu-items">${board ? item("history", "Match history", "clock") + item("screen", "Open spectator display", "screen") : ""}${item("backup", "Download backup", "download")}${demo ? item("leave", "Exit practice", "close") : item("restore", "Restore from backup", "upload") + item("archives", "Tournament history", "folder") + (Cloud.enabled ? item("cloud", Cloud.menuLabel(), "saved") : "") + item("practice", "Practice event", "play")}${item("reset", "New tournament", "plus")}</div>
+ <p class="copy" id="sync-note">${esc(Cloud.message())}</p>`,
   );
 }
 let realEvent;
@@ -388,6 +390,7 @@ function practice() {
 function leavePractice() {
   demo = false;
   ({ data, view, previous, filter } = realEvent);
+  Cloud.schedule(0);
   realEvent = null;
   board = Pong.tournament(data);
   try {
@@ -395,33 +398,36 @@ function leavePractice() {
   } catch {}
   render();
 }
-function replaceEvent(next) {
+function replaceEvent(next, link) {
   preventConflict();
-  if (!demo && !damaged && data.names.length) archiveCurrent();
+  if (!demo && !damaged && (data.names.length || Cloud.pending())) archiveCurrent();
   damaged = false;
   previous = [];
   filter = "";
-  commit(next, !next.seeds ? "teams" : Pong.tournament(next).complete ? "trophy" : "tables");
+  if (!demo) Cloud.attach(link);
+  commit(next, !next.seeds ? "teams" : Pong.tournament(next).complete ? "trophy" : "tables", false, true);
 }
-function replacePrompt(next, heading, ok) {
+function replacePrompt(next, heading, ok, link = null) {
   const explanation = demo
     ? "This replaces the practice event only."
     : damaged
       ? "This replaces the unreadable data."
-      : data.names.length
-        ? "The current event will be saved in Tournament history before it is replaced."
-        : "";
+      : Cloud.pending()
+        ? "This event has unsynced changes. Switching will stop sync and keep the current copy only in local Tournament history."
+        : data.names.length
+          ? "The current event will be saved in Tournament history before it is replaced."
+          : "";
   dialog(
     heading,
     `<p class="copy">${esc(dateLabel(next.date))} · ${next.names.length} teams</p><p class="copy">${explanation}</p>${data.names.length || damaged ? btn(damaged ? "raw" : "backup", "Download current backup", "download", "link") : ""}`,
     ok,
-    () => replaceEvent(next),
+    () => replaceEvent(next, link),
   );
 }
 function act(action) {
   const [op, arg] = action.split(":");
   const id = Number(arg);
-  if (handleDesk(op, id, arg, action)) return;
+  if (Cloud.actOn(op, id) || handleDesk(op, id, arg, action)) return;
   switch (op) {
     case "tab":
       view = arg;
@@ -551,7 +557,7 @@ $("file").onchange = async (e) => {
   try {
     const next = JSON.parse(await file.text());
     Pong.tournament(next);
-    replacePrompt(next, "Restore tournament?", "Restore event");
+    replacePrompt(PongSync.snapshot(next), "Restore tournament?", "Restore event");
   } catch {
     showError(Error("Invalid PongDesk backup. Your current event is unchanged."));
   }
@@ -574,7 +580,7 @@ document.addEventListener("input", (e) => {
     renderNames();
   }
 });
-document.addEventListener("submit", (e) => {
+document.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (e.target.id === "add") {
     try {
@@ -585,8 +591,22 @@ document.addEventListener("submit", (e) => {
     }
   } else if (e.target.id === "dialog-form" && submitDialog) {
     try {
-      submitDialog();
-      modal.close();
+      const form = e.target;
+      const button = form.querySelector('[type="submit"]');
+      if (button?.disabled) return;
+      const result = submitDialog();
+      if (result?.then) {
+        if (button) button.disabled = true;
+        try {
+          await result;
+        } catch (err) {
+          if (form.isConnected) throw err;
+          return;
+        } finally {
+          if (button) button.disabled = false;
+        }
+      }
+      if (form.isConnected) modal.close();
     } catch (error) {
       showError(error);
     }
