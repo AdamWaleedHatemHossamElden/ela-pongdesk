@@ -22,6 +22,7 @@ create table pong_private.revisions (
   id uuid not null, revision integer not null,
   updated_at timestamptz not null, payload jsonb not null, primary key(id,revision)
 );
+alter table pong_private.revisions enable row level security;
 revoke all on pong_private.revisions from public, anon, authenticated;
 create function pong_private.save_revision() returns trigger
 language plpgsql security definer set search_path = '' as $$

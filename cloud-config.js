@@ -1,2 +1,5 @@
-// Set only the project URL and the public sb_publishable_ key after applying the migration.
-const pongCloudConfig = { url: "", publishableKey: "" };
+// Public browser configuration. Organiser access is enforced by database policies.
+const pongCloudConfig = {
+  url: "https://xowjhqmucshhbrfhqwas.supabase.co",
+  publishableKey: "sb_publishable_hvw9nZF0OrNqoepOALYjiw_Sa1FRt0E",
+};
