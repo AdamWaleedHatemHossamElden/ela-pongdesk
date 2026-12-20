@@ -1305,6 +1305,7 @@ dialog textarea {
   }
   .brand img {
     width: 32px;
+    height: 32px;
   }
   .tools {
     gap: 3px;
@@ -1348,7 +1349,8 @@ dialog textarea {
   body {
     background: white;
   }
-  .top,
+  .top nav,
+  .top .tools,
   .summary-tools,
   button,
   .end,

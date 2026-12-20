@@ -582,7 +582,7 @@ function updateScreen() {
         "</div><h2>Up next</h2>" +
         nextRows(board.queue.slice(0, 5), true)
       : "<p>Give your team name to the organiser.</p>";
-  doc.body.innerHTML = `<main><div class="kicker">${demo ? "Practice · " : ""}Erasmus Life Athens · Beer Pong · ${dateLabel(data.date)}</div><h1>${title}</h1>${content}</main>`;
+  doc.body.innerHTML = `<main><div class="audience-heading"><div><div class="kicker">${demo ? "Practice · " : ""}Erasmus Life Athens · Beer Pong · ${dateLabel(data.date)}</div><h1>${title}</h1></div><img class="ela-logo" src="ela-logo.png" alt="" width="80" height="80" /></div>${content}</main>`;
 }
 window.addEventListener("pagehide", () => {
   if (screenWindow && !screenWindow.closed) screenWindow.close();

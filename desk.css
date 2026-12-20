@@ -648,6 +648,21 @@ dialog .menu-items .primary {
 .play-offs .table-grid {
   gap: 24px;
 }
+.ela-logo {
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(128 164 203 / 35%);
+}
+.audience-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 2vw;
+}
+.audience .ela-logo {
+  width: clamp(56px, 6vw, 108px);
+  height: auto;
+}
 .audience main {
   padding: 4vw;
   max-width: 1900px;
@@ -659,7 +674,7 @@ dialog .menu-items .primary {
     Impact,
     sans-serif;
   text-transform: uppercase;
-  margin-bottom: 2vw;
+  margin-bottom: 0;
 }
 .audience main > h2 {
   margin: 3vw 0 1vw;
@@ -833,6 +848,9 @@ dialog[open] {
   }
 }
 @media print {
+  .top {
+    width: 100%;
+  }
   .record-col {
     display: table-cell;
   }
