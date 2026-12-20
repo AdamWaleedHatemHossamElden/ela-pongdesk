@@ -38,7 +38,8 @@ The **Shared** tab and **Organiser sign-in** appear when a Supabase project is c
 
 ### Set up the database once
 
-- Apply `supabase/migrations/20261220000100_pongdesk.sql` to a dedicated project. Use the Data API with the public schema exposed. The database only grants event access to listed user IDs. No anonymous or self-service membership.
+- Apply the SQL files in `supabase/migrations/` in filename order to a dedicated project. Use the Data API with the public schema exposed. The database only grants event access to listed user IDs. No anonymous or self-service membership.
+- To pre-approve a new account, the administrator can insert a verified lowercase email into `pong_private.organiser_approvals(email)` in the private SQL editor. The approval is consumed once on account confirmation. Only use automatic confirmation for identities verified by the administrator. Existing confirmed users require approval by UUID.
 - Create a confirmed email/password account for each authorised organiser under Authentication → Users. Verify the person's identity and UUID. A project administrator grants access with `insert into public.pong_organisers(user_id) values ('<verified UUID>');`. Revoke it by removing that membership row. Do not commit credentials, account lists, service keys or database passwords.
 - Set `cloud-config.js` to the HTTPS project URL and its public `sb_publishable_` key. Increment the cache version in `sw.js` when publishing. Close older tabs and reopen online to update the cache.
 - The app stores the session in tab session storage and a local event copy in browser storage. Only static files are cached by the service worker. All pages on the same GitHub Pages origin should be trusted. Use an isolated site origin if sharing the domain with unrelated code.

@@ -57,3 +57,32 @@ test("ELA membership, write restrictions, concurrent edits and history retention
     await db.close();
   }
 });
+test("an approval applies only once to a verified email and never to an unrelated account", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`create role authenticated; create role anon;
+ create schema auth;
+ create table auth.users(id uuid primary key default gen_random_uuid(),email text,email_confirmed_at timestamptz);
+ create function auth.uid() returns uuid language sql as $$ select null::uuid $$;`);
+    for (const file of ["20261220000100_pongdesk.sql", "20261220000200_organiser_approvals.sql"]) {
+      await db.exec(fs.readFileSync(path.join(__dirname, "../supabase/migrations", file), "utf8"));
+    }
+    const count = async () => (await db.query("select * from public.pong_organisers")).rows.length;
+    await db.exec(`insert into pong_private.organiser_approvals(email) values ('organiser@example.invalid'), ('second@example.invalid');
+ insert into auth.users(email,email_confirmed_at) values ('other@example.invalid',now()),('Organiser@example.invalid',null);`);
+    assert.equal(await count(), 0);
+    await db.exec("update auth.users set email_confirmed_at=now() where email='Organiser@example.invalid'");
+    assert.equal(await count(), 1);
+    await db.exec("insert into auth.users(email,email_confirmed_at) values ('second@example.invalid',now())");
+    assert.equal(await count(), 2);
+    await db.exec("delete from public.pong_organisers; update auth.users set email_confirmed_at=now()");
+    assert.equal(await count(), 0);
+    await db.exec("set role authenticated");
+    await assert.rejects(
+      db.query("insert into pong_private.organiser_approvals(email) values ('intruder@example.invalid')"),
+      /permission denied/,
+    );
+  } finally {
+    await db.close();
+  }
+});
