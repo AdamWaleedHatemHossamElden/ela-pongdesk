@@ -357,8 +357,9 @@ function getArchives() {
 function archiveCurrent() {
   try {
     const list = getArchives();
-    if (JSON.stringify(list[0]) !== JSON.stringify(data)) {
-      list.unshift(data);
+    const snapshot = Cloud.local(data);
+    if (JSON.stringify(list[0]) !== JSON.stringify(snapshot)) {
+      list.unshift(snapshot);
       localStorage.setItem(archivesKey, JSON.stringify(list));
     }
   } catch {
@@ -375,7 +376,7 @@ function archives() {
           const t = Pong.tournament(item);
           return btn(
             "past:" + i,
-            `<strong>${dateLabel(item.date)}</strong><span>${item.names.length} teams · ${t?.complete ? "Winner · " + esc(t.results[0].name) : t ? "In progress" : "Registration"}</span>`,
+            `<strong>${dateLabel(item.date)}</strong><span>${item.names.length} teams · ${item.sync?.conflict ? "Sync conflict" : item.sync?.dirty ? "Pending save" : t?.complete ? "Winner · " + esc(t.results[0].name) : t ? "In progress" : "Registration"}</span>`,
             "",
             "hit",
           );
@@ -497,9 +498,16 @@ function handleDesk(op, id, arg, action) {
     case "past":
       archiveDetails(id);
       break;
-    case "reopen":
-      replacePrompt(getArchives()[id], "Reopen saved tournament?", "Reopen event");
+    case "reopen": {
+      const entry = getArchives()[id];
+      replacePrompt(
+        PongSync.snapshot(entry),
+        "Reopen saved tournament?",
+        "Reopen event",
+        Cloud.archiveLink(entry),
+      );
       break;
+    }
     case "play":
       modal.close();
       return false;

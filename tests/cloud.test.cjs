@@ -53,7 +53,7 @@ function transport() {
   }
   return { events, fakeFetch };
 }
-function laptop(t, transport, saved = null) {
+function laptop(t, transport, saved = null, history = null, session = null) {
   const dom = new JSDOM(source("index.html"), {
     url: "https://example.invalid/pongdesk/",
     runScripts: "outside-only",
@@ -81,6 +81,8 @@ function laptop(t, transport, saved = null) {
     this.open = false;
   };
   if (saved) w.localStorage.setItem("ela.pongdesk.v1", saved);
+  if (history) w.localStorage.setItem("ela.pongdesk.v1.history", history);
+  if (session) for (const [key, value] of Object.entries(session)) w.sessionStorage.setItem(key, value);
   for (const s of d.querySelectorAll("script[src]")) {
     const file = s.getAttribute("src");
     const script =
@@ -116,7 +118,19 @@ function laptop(t, transport, saved = null) {
     Object.defineProperty(w.navigator, "onLine", { configurable: true, value: online });
     w.dispatchEvent(new w.Event(online ? "online" : "offline"));
   }
-  return { click, el, confirm, local, savedStatus, login, add, network, close: () => w.close() };
+  return {
+    click,
+    el,
+    confirm,
+    local,
+    savedStatus,
+    login,
+    add,
+    network,
+    history: () => w.localStorage.getItem("ela.pongdesk.v1.history"),
+    session: () => ({ ...w.sessionStorage }),
+    close: () => w.close(),
+  };
 }
 test("published history and offline mode without a project", (t) => {
   const a = laptop(t, {});
@@ -137,9 +151,8 @@ test("two laptops, real SDK, offline reload, conflict, practice isolation and si
   a.add("Alpha");
   a.add("Berlin");
   await a.login();
-  assert.equal(api.events.size, 0);
-  a.click("connect-event");
-  a.confirm();
+  assert(!a.el('[data-do="connect-event"]'));
+  a.click("cancel");
   await until(() => a.savedStatus() === "Synced", "initial upload");
   const id = [...api.events.keys()][0];
   assert.equal(api.events.get(id).payload.sync, undefined);
@@ -190,8 +203,7 @@ test("a shared draw can finish on a second device and be viewed from the first",
   a.confirm();
   a.click("play:1");
   await a.login();
-  a.click("connect-event");
-  a.confirm();
+  a.click("cancel");
   await until(() => a.savedStatus() === "Synced", "initial match");
   const b = laptop(t, api);
   await b.login();
@@ -215,9 +227,11 @@ test("a shared draw can finish on a second device and be viewed from the first",
   assert.equal(a.el("tbody tr").textContent.includes("B"), true);
   a.click("reset");
   a.confirm();
-  a.add("Local only");
-  assert.equal(a.savedStatus(), "Saved locally");
+  assert.equal(a.savedStatus(), "Auto-save on");
   assert.equal(api.events.size, 1);
+  a.add("Next Tuesday");
+  await until(() => a.savedStatus() === "Synced", "automatic save on next tournament");
+  assert.equal(api.events.size, 2);
 });
 test("lost insert response retries without duplicating a tournament", async () => {
   const { upload } = require("../sync.js");
@@ -249,4 +263,186 @@ test("lost insert response retries without duplicating a tournament", async () =
   };
   assert.equal(await upload(stub, { id: "test", revision: 0 }, payload), 1);
   assert.equal(await upload(stub, { id: "test", revision: 0 }, { ...payload, names: ["Y"] }), null);
+});
+test("signed-in blank registration and practice stay out of Shared until the first real team", async (t) => {
+  const api = transport(),
+    a = laptop(t, api);
+  await a.login();
+  a.click("cancel");
+  assert.equal(a.savedStatus(), "Auto-save on");
+  a.click("plus");
+  a.click("practice");
+  a.click("play:1");
+  a.click("leave");
+  assert.equal(JSON.parse(a.local()).sync, undefined);
+  assert.equal(api.events.size, 0);
+  a.add("Club One");
+  a.add("Club Two");
+  await until(() => a.savedStatus() === "Synced", "new registration");
+  assert.deepEqual([...api.events.values()][0].payload.names, ["Club One", "Club Two"]);
+  assert.equal(api.events.size, 1);
+  const b = laptop(t, api, a.local(), null, a.session());
+  await until(() => {
+    b.click("menu");
+    return b.el("#modal").textContent.includes("ELA organiser");
+  }, "restored login");
+  b.click("cancel");
+  b.add("Club Three");
+  await until(() => b.savedStatus() === "Synced", "existing event after reload");
+  assert.equal(api.events.size, 1);
+  assert.equal([...api.events.values()][0].payload.names.length, 3);
+});
+test("pending results survive a switch to another event, closing the browser, and signing back in", async (t) => {
+  const api = transport(),
+    a = laptop(t, api);
+  await a.login();
+  a.click("cancel");
+  a.add("A");
+  a.add("B");
+  await until(() => a.savedStatus() === "Synced", "teams");
+  a.network(false);
+  a.click("start");
+  a.confirm();
+  a.click("play:1");
+  a.click("choose:1");
+  a.click("win:1:0");
+  a.click("reset");
+  a.confirm();
+  a.add("Second");
+  a.click("menu");
+  a.click("reset");
+  a.confirm();
+  a.add("Third");
+  assert.equal(a.savedStatus(), "Saved offline");
+  const history = a.history(),
+    saved = a.local();
+  a.close();
+  const b = laptop(t, api, saved, history);
+  await b.login();
+  await until(() => b.savedStatus() === "Synced", "pending events");
+  assert.equal(api.events.size, 3);
+  const first = [...api.events.values()].find((x) => x.payload.names[0] === "A");
+  assert.equal(first.revision, 2);
+  assert.equal(first.payload.actions.at(-1).type, "win");
+  assert(JSON.parse(b.history()).every((e) => !e.sync.dirty));
+  b.click("cancel");
+  b.click("menu");
+  b.click("archives");
+  b.click("past:1");
+  b.click("reopen:1");
+  b.confirm();
+  assert.equal(b.savedStatus(), "Synced");
+  assert.equal(JSON.parse(b.local()).sync.id, first.id);
+  assert.equal(api.events.size, 3);
+});
+test("switching tournaments while an upload is in flight preserves the last score", async (t) => {
+  const api = transport();
+  const fetch = api.fakeFetch;
+  let resume;
+  const gate = new Promise((resolve) => {
+    resume = resolve;
+  });
+  api.fakeFetch = async (url, options) => {
+    const result = await fetch(url, options);
+    if (options.method === "POST" && api.events.size === 1) await gate;
+    return result;
+  };
+  const a = laptop(t, api);
+  await a.login();
+  a.click("cancel");
+  a.add("First");
+  await until(() => api.events.size === 1, "first request");
+  a.add("Last team");
+  a.click("menu");
+  a.click("reset");
+  a.confirm();
+  a.add("Second event");
+  resume();
+  await until(() => a.savedStatus() === "Synced", "first and second event");
+  assert.equal(api.events.size, 2);
+  assert.deepEqual([...api.events.values()][0].payload.names, ["First", "Last team"]);
+  assert.deepEqual([...api.events.values()][1].payload.names, ["Second event"]);
+});
+test("sign-in saves only the active event, leaves older local history alone, and never duplicates on login", async (t) => {
+  const api = transport(),
+    a = laptop(t, api);
+  a.add("Old");
+  a.click("menu");
+  a.click("reset");
+  a.confirm();
+  a.add("Current");
+  assert.equal(api.events.size, 0);
+  await a.login();
+  await until(() => a.savedStatus() === "Synced", "auto link after login");
+  assert.equal(api.events.size, 1);
+  assert.deepEqual([...api.events.values()][0].payload.names, ["Current"]);
+  assert.equal(JSON.parse(a.history())[0].sync, undefined);
+  a.click("sign-out");
+  a.confirm();
+  await until(() => !a.el("#modal").open, "logout");
+  a.click("menu");
+  a.click("reset");
+  a.confirm();
+  a.add("Signed out");
+  assert.equal(a.savedStatus(), "Saved locally");
+  assert.equal(api.events.size, 1);
+  await a.login();
+  await until(() => api.events.size === 2, "new login");
+  assert.equal(api.events.size, 2);
+});
+test("legacy laptop event is uploaded on reopen and can be reopened again without another cloud record", async (t) => {
+  const api = transport(),
+    a = laptop(t, api);
+  a.add("Last Tuesday");
+  a.click("menu");
+  a.click("reset");
+  a.confirm();
+  await a.login();
+  a.click("cancel");
+  a.add("Next Tuesday");
+  await until(() => a.savedStatus() === "Synced", "first event");
+  assert.equal(api.events.size, 1);
+  function open(i) {
+    a.click("menu");
+    a.click("archives");
+    a.click("past:" + i);
+    a.click("reopen:" + i);
+    a.confirm();
+  }
+  open(0);
+  await until(() => a.savedStatus() === "Synced", "legacy event");
+  assert.equal(api.events.size, 2);
+  const id = JSON.parse(a.local()).sync.id;
+  open(0);
+  open(2);
+  assert.equal(JSON.parse(a.local()).sync.id, id);
+  assert.equal(a.savedStatus(), "Synced");
+  assert.equal(api.events.size, 2);
+});
+test("a real save finishing during practice never sends or stores practice teams", async (t) => {
+  const api = transport(),
+    fetch = api.fakeFetch;
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  api.fakeFetch = async (url, opts) => {
+    const res = await fetch(url, opts);
+    if (opts.method === "POST" && new URL(url).pathname === "/rest/v1/pong_events") await gate;
+    return res;
+  };
+  const a = laptop(t, api);
+  await a.login();
+  a.click("cancel");
+  a.add("Real team");
+  await until(() => api.events.size === 1, "started saving");
+  a.click("menu");
+  a.click("practice");
+  a.click("play:1");
+  release();
+  await until(() => !JSON.parse(a.local()).sync.dirty, "acknowledgement");
+  assert.deepEqual(JSON.parse(a.local()).names, ["Real team"]);
+  a.click("leave");
+  assert.equal(a.savedStatus(), "Synced");
+  assert.deepEqual([...api.events.values()][0].payload.names, ["Real team"]);
 });

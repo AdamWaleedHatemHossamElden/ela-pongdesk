@@ -31,10 +31,10 @@ Open **⋯ → Tournament history**. **This laptop** opens previous local snapsh
 
 The **Shared** tab and **Organiser sign-in** appear when a Supabase project is configured. Approved ELA organisers can see and edit the same shared events. Use a trusted computer. Local copies remain on the laptop after signing out.
 
-1. Choose **⋯ → Organiser sign-in**. Choose **Sync this tournament** and confirm for each new event you want to share. Existing laptop archives and practice tournaments stay local. To share an old local event, reopen it first.
+1. Choose **⋯ → Organiser sign-in**. Once signed in, the current tournament saves automatically if it has teams. For each new tournament the first registered team starts the online copy. **Auto-save on** means the desk is waiting for a team. **Synced** confirms the save. Practice events stay local. Older local archives are shared only when you reopen them. Restoring a JSON backup while signed in creates a separate shared event once it has teams.
 2. Play normally. Changes are stored locally and sent automatically. If offline, keep working on that laptop. Reconnect and sign in again if necessary. Wait for **Synced** before changing laptops. Keep separate JSON backups.
 3. On the other laptop, open **Tournament history → Shared**, refresh the list and select the event. **Resume event** restores the bracket and table assignments. Use one device at a time. An already open copy does not receive live updates.
-4. If two laptops change the same event, the later save stops. Download a backup. Review the shared version or use **Save as a separate event**. Opening a different tournament moves unsent changes into local history and stops sending them.
+4. If two laptops change the same event, the later save stops. Download a backup. Review the shared version or use **Save as a separate event**. Starting the next tournament while offline keeps pending saves in local history. They retry automatically when online and signed in on that laptop. If a conflict arises, the local copy stays available for review.
 
 ### Set up the database once
 

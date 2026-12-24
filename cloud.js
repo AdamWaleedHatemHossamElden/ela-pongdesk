@@ -12,115 +12,177 @@ const Cloud = (() => {
     error = "",
     rows = [],
     panel = 0;
+  // The active event and each local archive carry their own revision. If the
+  // organiser switches events mid-save, the archived copy remains retryable.
+  let waiting = [];
+  function validLink(s) {
+    return (
+      s &&
+      s.project === url &&
+      /^[a-f0-9-]{36}$/.test(s.id) &&
+      Number.isSafeInteger(s.revision) &&
+      s.revision >= 0
+    );
+  }
+  function newLink() {
+    return { project: url, id: crypto.randomUUID(), revision: 0, dirty: true };
+  }
   function readLocal(raw) {
-    const { sync, ...event } = raw;
-    if (
-      sync &&
-      sync.project === url &&
-      /^[a-f0-9-]{36}$/.test(sync.id) &&
-      Number.isSafeInteger(sync.revision) &&
-      sync.revision >= 0
-    )
-      link = sync;
-    return event;
+    if (validLink(raw.sync)) link = raw.sync;
+    return PongSync.snapshot(raw);
   }
   function local(event) {
     return link ? { ...event, sync: link } : event;
   }
-  function status() {
-    if (!link) return "Saved locally";
-    if (link.conflict) return "Sync conflict";
-    if (!link.dirty) return "Synced";
+  function archiveLink(entry) {
+    if (validLink(entry.sync)) return entry.sync;
+    // Old local snapshots predate sync metadata. Reuse the previously saved
+    // copy if this exact snapshot was already reopened and shared.
+    const payload = PongSync.snapshot(entry);
+    if (link && PongSync.same(payload, PongSync.snapshot(data))) return link;
+    return getArchives().find((row) => validLink(row.sync) && PongSync.same(payload, PongSync.snapshot(row)))
+      ?.sync;
+  }
+  function refreshWaiting() {
+    const seen = new Set([link?.id]);
+    waiting = [];
+    for (const event of getArchives()) {
+      const s = event.sync;
+      if (!validLink(s) || seen.has(s.id)) continue;
+      seen.add(s.id);
+      if (s.dirty && !s.conflict) waiting.push(event);
+    }
+  }
+  function pending() {
+    return !!link?.dirty || waiting.length > 0;
+  }
+  function pendingStatus() {
     if (!account) return "Sign in to sync";
     if (!navigator.onLine) return "Saved offline";
     if (error) return "Sync paused";
     return "Syncing…";
   }
+  function status() {
+    if (link?.conflict) return "Sync conflict";
+    if (pending()) return pendingStatus();
+    if (link && account) return "Synced";
+    return account ? "Auto-save on" : "Saved locally";
+  }
   function paint() {
     if (demo || stale || damaged || !storageOK) return;
     const label = $("save").querySelector("span");
     if (label) label.textContent = status();
-    $("save").classList.toggle("pending", !!link?.dirty);
+    $("save").classList.toggle("pending", pending());
     const hint = $("sync-note");
     if (hint) hint.textContent = message();
   }
   function message() {
     if (demo) return "Practice is temporary. Your real event stays unchanged.";
-    if (!link) return "This event is saved on this browser. Keep a backup before switching laptops.";
-    if (link.conflict)
+    if (link?.conflict)
       return "Another device saved a different version. Your edits are safe locally. Review the shared event or save this version separately.";
-    if (!link.dirty)
-      return "This event is saved locally and in ELA history. Reopen it from Shared on another laptop to continue.";
-    if (!account) return "Your edits are on this laptop. Sign in to resume syncing this event.";
-    return error || "Your changes are saved locally. Wait for Synced before switching laptops.";
+    if (pending()) {
+      if (!account) return "Changes are saved on this laptop. Sign in to resume automatic saving.";
+      if (!navigator.onLine)
+        return "Saved offline. Changes will upload when you reconnect and are signed in.";
+      return error || "Saving to ELA history. Wait for Synced before switching laptops.";
+    }
+    if (!link)
+      return account
+        ? "Auto-save is on. The first team you register starts a shared tournament."
+        : "Saved on this laptop. Sign in to save the current tournament to ELA history automatically.";
+    if (!account) return "Sign in to keep saving changes to this shared tournament.";
+    return "Synced · Changes save automatically. Open Tournament history → Shared on another laptop to continue.";
+  }
+  function ready() {
+    return enabled && account && navigator.onLine && !demo && !stale && storageOK && !damaged;
   }
   function schedule(delay = 450) {
     clearTimeout(timer);
-    if (
-      !link?.dirty ||
-      link.conflict ||
-      !account ||
-      !enabled ||
-      !navigator.onLine ||
-      demo ||
-      stale ||
-      !storageOK ||
-      damaged
-    )
-      return;
+    if (!ready() || (!(link?.dirty && !link.conflict) && !waiting.length)) return;
     timer = setTimeout(flush, delay);
   }
-  function onEdit() {
-    if (!link || demo) return;
-    link.dirty = true;
+  function autoLink() {
+    if (!account || demo || damaged || stale || !storageOK || link || !data.names.length) return false;
+    link = newLink();
+    return true;
+  }
+  function onEdit(opening = false) {
+    if (demo) return;
+    autoLink();
+    if (link && !opening) link.dirty = true;
     error = "";
     schedule();
   }
   function attach(next = null) {
     clearTimeout(timer);
     error = "";
-    link = next;
+    link = validLink(next) ? { ...next } : null;
+    if (storageOK) refreshWaiting();
+  }
+  // This also runs when an existing session is restored after a reload.
+  function resume() {
+    if (demo || stale || damaged || !storageOK) return;
+    if (autoLink()) store();
+    if (stale || !storageOK) {
+      render();
+      return;
+    }
+    refreshWaiting();
+    paint();
+    schedule(0);
+  }
+  function acknowledge(target, payload, revision) {
+    if (stale || localStorage.getItem(storageKey) !== saved) return;
+    const active = target.id === link?.id;
+    const archived = active ? null : getArchives();
+    const entry = archived?.find((row) => row.sync?.id === target.id);
+    const current = active ? link : entry?.sync;
+    if (!current || current.revision !== target.revision) return;
+    const currentEvent = active ? (demo ? realEvent.data : data) : entry;
+    if (revision === null) current.conflict = true;
+    else {
+      current.revision = revision;
+      current.dirty = !PongSync.same(payload, PongSync.snapshot(currentEvent));
+    }
+    if (active) {
+      if (demo) store(realEvent.data);
+      else store();
+      if (stale || !storageOK) render();
+    } else {
+      localStorage.setItem(archivesKey, JSON.stringify(archived));
+      refreshWaiting();
+      if (current.conflict) flash("An earlier event needs review in local history.");
+    }
   }
   async function flush() {
-    if (
-      sending ||
-      !account ||
-      !link?.dirty ||
-      link.conflict ||
-      stale ||
-      damaged ||
-      !storageOK ||
-      demo ||
-      !navigator.onLine
-    )
-      return;
-    const target = link,
-      payload = PongSync.snapshot(data);
+    if (sending || !ready()) return;
+    const background = link?.dirty && !link.conflict ? null : waiting[0];
+    const target = background?.sync || link;
+    if (!target?.dirty || target.conflict) return;
+    const payload = PongSync.snapshot(background || data);
     sending = true;
     error = "";
     paint();
     try {
-      const revision = await PongSync.upload(client, target, payload);
-      if (target !== link || stale || demo) return;
-      if (revision === null) link.conflict = true;
-      else {
-        link.revision = revision;
-        link.dirty = !PongSync.same(payload, PongSync.snapshot(data));
+      if (localStorage.getItem(storageKey) !== saved) {
+        stale = true;
+        render();
+        return;
       }
-      store();
-      if (stale || !storageOK) render();
+      const revision = await PongSync.upload(client, target, payload);
+      acknowledge(target, payload, revision);
     } catch (e) {
-      if (link === target)
-        error =
-          e.code === "42501"
-            ? "Access denied. Check your organiser account. Changes are saved locally."
-            : "Cloud sync unavailable. Keep this laptop’s copy and retry after reconnecting.";
+      error =
+        e.code === "42501"
+          ? "Access denied. Check your organiser account. Changes are saved locally."
+          : "Cloud sync unavailable. Keep this laptop’s copy and retry after reconnecting.";
     } finally {
       sending = false;
       paint();
       schedule(error ? 30000 : 100);
     }
   }
+
   function getClient() {
     if (!enabled) throw Error("Shared history is not configured.");
     if (!client) {
@@ -160,8 +222,7 @@ const Cloud = (() => {
     }
     account = user.email;
     error = "";
-    paint();
-    schedule(0);
+    resume();
   }
   async function boot() {
     if (!enabled) return;
@@ -184,7 +245,7 @@ const Cloud = (() => {
   function login() {
     dialog(
       "Organiser sign-in",
-      `<p class="copy">Use your ELA organiser account to open or save shared tournaments. Signing in resumes pending changes for linked events on this laptop.</p>
+      `<p class="copy">Signing in automatically saves the current tournament and future events to Shared history for approved ELA organisers. Practice stays private.</p>
       <label>Email<input id="cloud-email" type="email" required autocomplete="username"></label>
       <label>Password<input id="cloud-password" type="password" required autocomplete="current-password"></label>`,
       "Sign in",
@@ -219,23 +280,22 @@ const Cloud = (() => {
       `<p class="copy">${esc(account)}</p><p id="sync-note" class="copy" role="status">${esc(message())}</p>
     <div class="menu-items">
     ${item("shared", "Shared tournaments", "folder")}
-    ${!link && canSave ? item("connect-event", "Sync this tournament", "upload") : ""}
     ${link?.conflict && canSave ? item("connect-event", "Save as a separate event", "upload") : ""}
-    ${link?.dirty && !link.conflict ? item("retry-cloud", "Retry sync", "upload") : ""}
+    ${pending() && !link?.conflict ? item("retry-cloud", "Retry sync", "upload") : ""}
     ${item("backup", "Download local backup", "download")}
     ${item("sign-out", "Sign out", "close")}</div>
     <p class="copy">Signing out leaves tournament data in this browser. Use a trusted laptop.</p>`,
     );
   }
   function connect() {
-    if (!account || demo || stale || damaged || !storageOK || (link && !link.conflict)) return;
+    if (!account || demo || stale || damaged || !storageOK || !link?.conflict) return;
     confirmBox(
-      "Share this tournament?",
-      "The team names, draw and results will be accessible to approved ELA organisers. Changes will sync automatically for this tournament only. Practice stays private.",
-      "Enable sync",
+      "Save a separate tournament?",
+      "Your copy will be saved as another shared event. The other laptop’s version will stay unchanged.",
+      "Save separate copy",
       () => {
         preventConflict();
-        attach({ project: url, id: crypto.randomUUID(), revision: 0, dirty: true });
+        attach(newLink());
         store();
         render();
         schedule(0);
@@ -349,7 +409,7 @@ const Cloud = (() => {
         nav("shared") +
           '<p class="copy">Most recently updated first. Use one laptop at a time to score a tournament.</p><div class="event-history" id="hits">' +
           (entries ||
-            '<p class="copy">No shared events yet. Choose Sync this tournament in the organiser menu.</p>') +
+            '<p class="copy">No shared events yet. Add a team while signed in to start saving automatically.</p>') +
           '</div><div class="end">' +
           btn("cloud", "Organiser account") +
           btn("shared", "Refresh") +
@@ -402,6 +462,11 @@ const Cloud = (() => {
       case "resume": {
         if (!account) break;
         const event = rows[id];
+        if (
+          waiting.some((item) => item.sync.id === event.id) ||
+          (link?.id === event.id && link.dirty && !link.conflict)
+        )
+          throw Error("Wait for this laptop’s changes to sync, then refresh Shared history.");
         replacePrompt(PongSync.snapshot(event.payload), "Open shared tournament?", "Open event", {
           project: url,
           id: event.id,
@@ -421,7 +486,7 @@ const Cloud = (() => {
       case "sign-out":
         confirmBox(
           "Sign out?",
-          link?.dirty
+          pending()
             ? "Local changes are pending. Sign back in on this laptop to sync them."
             : "Your local tournament and backups will remain on this laptop.",
           "Sign out",
@@ -442,17 +507,21 @@ const Cloud = (() => {
   }
   return {
     readLocal,
+    archiveLink,
     local,
     onEdit,
     status,
     message,
-    schedule,
-    attach,
     actOn,
     nav,
     enabled,
     boot,
-    pending: () => !!link?.dirty,
+    attach,
+    pending,
+    resume,
+    hasUnsavedEvent: () => !!link?.dirty,
+    isConflict: () => !!link?.conflict,
+    isSignedIn: () => !!account,
     menuLabel: () => (account ? "ELA organiser" : "Organiser sign-in"),
   };
 })();

@@ -106,9 +106,9 @@ function flash(message) {
   $("toast").hidden = false;
   toastTimer = setTimeout(() => ($("toast").hidden = true), 3100);
 }
-function store() {
-  if (demo) return;
-  const json = JSON.stringify(Cloud.local(data));
+function store(event = demo ? null : data) {
+  if (!event) return;
+  const json = JSON.stringify(Cloud.local(event));
   try {
     if (localStorage.getItem(storageKey) !== saved) {
       stale = true;
@@ -149,7 +149,7 @@ function commit(next, target = view, remember = false, opening = false) {
   }
   data = next;
   board = computed;
-  if (!opening) Cloud.onEdit();
+  Cloud.onEdit(opening);
   store();
   view = board?.complete && (target === "tables" || target === "bracket") ? "trophy" : target;
   render();
@@ -330,7 +330,7 @@ function addNames(raw, edit = -1) {
   }
 }
 const points = (place) => [0, 10, 7, 5, 3, 2, 1, 1, 1, 1, 1][place] || 0;
-const pointLabel = (place) => points(place) === 1 ? "1 pt" : points(place) + " pts";
+const pointLabel = (place) => (points(place) === 1 ? "1 pt" : points(place) + " pts");
 function resultsView() {
   $("stage").innerHTML = `<section class="card results">
  <div class="line"><h2>${icon("trophy")}${board.complete ? "Final standings" : "Confirmed places"}</h2>${board.complete ? btn("print", "Print / PDF", "print") : btn("tab:tables", "Back to tables", "tables")}</div>
@@ -391,17 +391,17 @@ function practice() {
 function leavePractice() {
   demo = false;
   ({ data, view, previous, filter } = realEvent);
-  Cloud.schedule(0);
   realEvent = null;
   board = Pong.tournament(data);
   try {
     if (localStorage.getItem(storageKey) !== saved) stale = true;
   } catch {}
+  Cloud.resume();
   render();
 }
 function replaceEvent(next, link) {
   preventConflict();
-  if (!demo && !damaged && (data.names.length || Cloud.pending())) archiveCurrent();
+  if (!demo && !damaged && (data.names.length || Cloud.hasUnsavedEvent())) archiveCurrent();
   damaged = false;
   previous = [];
   filter = "";
@@ -413,14 +413,16 @@ function replacePrompt(next, heading, ok, link = null) {
     ? "This replaces the practice event only."
     : damaged
       ? "This replaces the unreadable data."
-      : Cloud.pending()
-        ? "This event has unsynced changes. Switching will stop sync and keep the current copy only in local Tournament history."
-        : data.names.length
-          ? "The current event will be saved in Tournament history before it is replaced."
-          : "";
+      : Cloud.isConflict()
+        ? "Your conflicting copy will stay on this laptop. Reopen it from local history to resolve the conflict."
+        : Cloud.hasUnsavedEvent()
+          ? "This tournament will stay in local history and continue saving when you’re signed in and online."
+          : data.names.length
+            ? "The current event will be saved in Tournament history before it is replaced."
+            : "";
   dialog(
     heading,
-    `<p class="copy">${esc(dateLabel(next.date))} · ${next.names.length} teams</p><p class="copy">${explanation}</p>${data.names.length || damaged ? btn(damaged ? "raw" : "backup", "Download current backup", "download", "link") : ""}`,
+    `<p class="copy">${esc(dateLabel(next.date))} · ${next.names.length} teams</p><p class="copy">${explanation}</p>${!demo && !link && next.names.length && Cloud.isSignedIn() ? '<p class="copy">This local copy will be saved as a shared event.</p>' : ""}${data.names.length || damaged ? btn(damaged ? "raw" : "backup", "Download current backup", "download", "link") : ""}`,
     ok,
     () => replaceEvent(next, link),
   );
