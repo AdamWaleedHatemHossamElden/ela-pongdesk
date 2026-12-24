@@ -895,3 +895,97 @@ dialog[open] {
 #cloud-password {
   margin: 5px 0 14px;
 }
+.report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.report-actions button {
+  font-size: 14px;
+  min-height: 40px;
+  padding: 8px 12px;
+  gap: 6px;
+}
+dialog .report-actions {
+  margin: 0 0 12px;
+}
+dialog .report-actions button {
+  flex: 1 1 auto;
+  padding-inline: 7px;
+}
+.results .line {
+  flex-wrap: wrap;
+}
+@media screen and (max-width: 490px) {
+  .report-actions {
+    width: 100%;
+    gap: 5px;
+  }
+  .report-actions button {
+    flex: 1 1 auto;
+    font-size: 13px;
+    padding-inline: 5px;
+  }
+  .report-actions .i {
+    display: none;
+  }
+}
+@media screen {
+  #print-report {
+    display: none;
+  }
+}
+@media print {
+  body:has(#print-report) {
+    overflow: visible;
+    color: #101b33;
+    background: white;
+  }
+  body:has(#print-report) > :not(#print-report),
+  body:has(#print-report) dialog::backdrop {
+    display: none !important;
+  }
+  #print-report table {
+    border-collapse: collapse;
+    table-layout: fixed;
+    width: 100%;
+    text-align: left;
+    font-size: 10pt;
+  }
+  #print-report col:first-child,
+  #print-report col:last-child {
+    width: 14%;
+  }
+  #print-report thead {
+    display: table-header-group;
+  }
+  #print-report tr {
+    break-inside: avoid;
+  }
+  #print-report :is(th, td) {
+    padding: 5pt 7pt;
+    font-weight: 500;
+    line-height: 1.25;
+  }
+  #print-report th {
+    width: auto;
+    color: #20345c;
+    font-weight: 700;
+  }
+  #print-report th[colspan] {
+    background: white;
+    text-align: left;
+    font-size: 10pt;
+    padding-bottom: 10pt;
+  }
+  #print-report img {
+    float: right;
+  }
+  #print-report h2 {
+    margin-block: 3pt;
+  }
+  #print-report :is(td, th):first-child:not([colspan]),
+  #print-report :is(td, th):last-child:not([colspan]) {
+    font-weight: 700;
+  }
+}

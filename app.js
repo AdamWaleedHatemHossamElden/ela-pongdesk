@@ -34,6 +34,7 @@ const paths = {
   table: "M3 5h18v14H3zM12 5v14M3 12h18",
   gear: "M3 6h9m4 0h5M3 18h5m4 0h9M12 3h4v6h-4zM8 15h4v6H8z",
   shuffle: "M3 6h2q3 0 7 6t7 6h2m-4-4 4 4-4 4M3 18h2q3 0 4-2M15 8q2-2 4-2h2m-4-4 4 4-4 4",
+  image: "M3 3h18v18H3zM3 17l6-6 4 4 3-3 5 5M15 8h.1",
   print: "M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6z",
   list: "M8 5h13M8 12h13M8 19h13M3 5h.5M3 12h.5M3 19h.5",
   info: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M12 11v5m0-9v.5",
@@ -333,26 +334,19 @@ const points = (place) => [0, 10, 7, 5, 3, 2, 1, 1, 1, 1, 1][place] || 0;
 const pointLabel = (place) => (points(place) === 1 ? "1 pt" : points(place) + " pts");
 function resultsView() {
   $("stage").innerHTML = `<section class="card results">
- <div class="line"><h2>${icon("trophy")}${board.complete ? "Final standings" : "Confirmed places"}</h2>${board.complete ? btn("print", "Print / PDF", "print") : btn("tab:tables", "Back to tables", "tables")}</div>
+ <div class="line"><h2>${icon("trophy")}${board.complete ? "Final standings" : "Confirmed places"}</h2>${Reports.controls()}</div>
  ${board.results.length ? `<table><thead><tr><th>Place</th><th>Team</th><th class="record-col">Record</th><th>Points</th></tr></thead><tbody>${board.results.map((t) => `<tr><td><span class="medal medal-${t.place}">${t.place}</span></td><td>${btn("profile:" + t.id, esc(t.name), "", "name-link")}</td><td class="record-col">${teamRecord(t.id)}</td><td>${points(t.place)}</td></tr>`).join("")}</tbody></table>` : '<p class="copy">No places decided yet. Finish matches on the Tables screen to see results.</p>'}</section>
  ${board.complete ? `<div class="end below">${btn("backup", "Save backup", "download")}${btn("reset", "New tournament", "plus", "dark")}</div>` : ""}`;
 }
-function download(body, type, ext) {
+function download(body, type, ext, filename = "PongDesk-" + (demo ? "practice-" : "") + data.date) {
   const url = URL.createObjectURL(new Blob([body], { type }));
   const a = document.createElement("a");
   a.href = url;
-  a.download = "PongDesk-" + (demo ? "practice-" : "") + data.date + "." + ext;
+  a.download = filename + "." + ext;
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
-}
-function csv() {
-  const rows = board.results.map((t) => {
-    const safe = (/^[=+@-]/.test(t.name) ? "'" : "") + t.name;
-    return [data.date, t.place, '"' + safe.replace(/"/g, '""') + '"', points(t.place)].join(",");
-  });
-  download("\uFEFFDate,Place,Team,Points\r\n" + rows.join("\r\n"), "text/csv;charset=utf-8", "csv");
 }
 function eventMenu() {
   const item = (a, label, ic) => btn(a, label, ic, "menu-row");
@@ -538,10 +532,9 @@ function act(action) {
       location.reload();
       break;
     case "csv":
-      csv();
-      break;
+    case "png":
     case "print":
-      window.print();
+      Reports.save(op);
       break;
   }
 }

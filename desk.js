@@ -29,7 +29,7 @@ function heading() {
     if (view === "tables") tools += small("screen", "Open spectator display", "screen");
     if (view === "tables" && !board.complete)
       tools += btn("adjust", "Tables · " + board.tables.length, "gear");
-    if (view === "trophy" && board.complete) tools += btn("csv", "Export CSV", "download", "primary");
+    if (view === "trophy" && !board.complete) tools += btn("tab:tables", "Back to tables", "tables");
   }
   return `<div class="summary line"><div><div class="kicker">Beer Pong · ${dateLabel(data.date)}</div><h1>${title}</h1></div><div class="summary-tools">${tools}</div></div>`;
 }
@@ -388,11 +388,10 @@ function archives() {
 function archiveDetails(index) {
   const entry = getArchives()[index],
     t = Pong.tournament(entry);
-  dialog(
-    dateLabel(entry.date),
-    `<p class="copy">${entry.names.length} teams${t ? " · " + t.finished.length + " matches complete" : ""}</p>
- <div id="hits">${t?.results.length ? t.results.map((r) => `<div class="hit"><strong>${r.place} · ${esc(r.name)}</strong><span>${pointLabel(r.place)}</span></div>`).join("") : entry.names.map((n) => '<div class="hit">' + esc(n) + "</div>").join("")}</div>
- <div class="end">${btn("archives", "Back")}${btn("reopen:" + index, "Reopen event", "folder", "primary")}</div>`,
+  Reports.preview(
+    Reports.standings(entry, t),
+    btn("archives", "Back") + btn("reopen:" + index, "Reopen event", "folder", "primary"),
+    t ? " · " + t.finished.length + " matches complete" : "",
   );
 }
 function handleDesk(op, id, arg, action) {

@@ -333,32 +333,17 @@ const Cloud = (() => {
         "</div>",
     );
   }
-  function places(results) {
-    return (
-      '<div class="event-history" id="hits">' +
-      results
-        .map(
-          (r) =>
-            `<div class="hit"><strong>${esc(String(r.place))} · ${esc(r.name)}</strong><span>${pointLabel(r.place)}</span></div>`,
-        )
-        .join("") +
-      "</div>"
-    );
-  }
   function past(i) {
     const event = challongeHistory[i];
     const results = Object.entries(event.places).flatMap(([place, names]) =>
       names.map((name) => ({ place, name })),
     );
-    dialog(
-      dateLabel(event.date),
-      '<p class="copy">Published scoring places only · Challonge</p>' +
-        places(results) +
-        '<div class="end">' +
-        btn("published", "Back") +
+    Reports.preview(
+      { date: event.date, title: "Published scoring places only", rows: results, published: true },
+      btn("published", "Back") +
         '<a class="link" target="_blank" rel="noopener noreferrer" href="https://challonge.com/' +
         encodeURIComponent(event.bracket) +
-        '">Original bracket ↗</a></div>',
+        '">Original bracket ↗</a>',
     );
   }
   async function shared() {
@@ -424,18 +409,11 @@ const Cloud = (() => {
     if (!account) return;
     const { payload, revision } = rows[i],
       t = Pong.tournament(payload);
-    dialog(
-      dateLabel(payload.date),
-      `<p class="copy">${payload.names.length} teams · Version ${revision} · ${t?.complete ? "Final standings" : t ? "In progress" : "Registration"}</p>` +
-        (t?.results.length
-          ? places(t.results)
-          : '<div class="event-history" id="hits">' +
-            payload.names.map((n) => '<div class="hit">' + esc(n) + "</div>").join("") +
-            "</div>") +
-        '<div class="end">' +
-        btn("shared", "Back") +
-        btn("resume:" + i, t?.complete ? "Open results" : "Resume event", "folder", "primary") +
-        "</div>",
+    Reports.preview(
+      Reports.standings(payload, t),
+      btn("shared", "Back") +
+        btn("resume:" + i, t?.complete ? "Open results" : "Resume event", "folder", "primary"),
+      " · Version " + revision,
     );
   }
   function actOn(op, id) {

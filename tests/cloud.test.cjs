@@ -446,3 +446,166 @@ test("a real save finishing during practice never sends or stores practice teams
   assert.equal(a.savedStatus(), "Synced");
   assert.deepEqual([...api.events.values()][0].payload.names, ["Real team"]);
 });
+function fixture(count, disqualify = false) {
+  const Pong = require("../engine.js");
+  const event = {
+    ...Pong.empty("2027-01-12"),
+    names: Array.from({ length: count }, (_, i) => "Team " + (i + 1)),
+    seeds: Array.from({ length: count }, (_, i) => i),
+  };
+  event.names[0] = 'Αθήνα, "Champions" & <Stars>';
+  event.names[1] = "=SUM(A1:A2)";
+  for (;;) {
+    const state = Pong.tournament(event);
+    if (state.complete) return event;
+    const m = state.tables.find(Boolean);
+    if (disqualify && !event.actions.length) event.actions.push({ type: "dq", id: m.id, team: m.teams[0] });
+    else event.actions.push({ type: "start", id: m.id }, { type: "win", id: m.id, team: m.teams[0] });
+  }
+}
+function captureExports(a) {
+  const w = a.el("body").ownerDocument.defaultView;
+  const output = { labels: [] };
+  w.URL.createObjectURL = (blob) => {
+    output.blob = blob;
+    return "blob:test";
+  };
+  w.HTMLAnchorElement.prototype.click = function () {
+    output.filename = this.download;
+  };
+  output.text = () =>
+    new Promise((resolve, reject) => {
+      const reader = new w.FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsText(output.blob);
+    });
+  w.print = () => {
+    w.dispatchEvent(new w.Event("beforeprint"));
+    output.sheet = a.el("#print-report");
+    w.dispatchEvent(new w.Event("afterprint"));
+  };
+  w.HTMLCanvasElement.prototype.getContext = () => ({
+    scale() {},
+    fillRect() {},
+    drawImage() {},
+    measureText: (s) => ({ width: [...s].length * 16 }),
+    fillText(label, x, y) {
+      output.labels.push({ label, x, y });
+    },
+  });
+  w.HTMLCanvasElement.prototype.toBlob = function (cb, type) {
+    output.height = this.height;
+    cb(new w.Blob(["image"], { type }));
+  };
+  return output;
+}
+test("local history exports all 102 teams, including ties and zero points, without reopening", async (t) => {
+  const event = fixture(102);
+  const a = laptop(t, {}, null, JSON.stringify([event]));
+  const out = captureExports(a);
+  a.add("Current team");
+  const before = [a.local(), a.history()];
+  a.click("menu");
+  a.click("archives");
+  a.click("past:0");
+  assert.equal(a.el("#hits").children.length, 102);
+  a.click("csv");
+  assert.equal(out.filename, "PongDesk-2027-01-12.csv");
+  const rows = (await out.text()).split("\r\n").slice(1);
+  assert.equal(rows.length, 102);
+  assert.equal(rows.filter((r) => r.startsWith("2027-01-12,9,") && r.includes('",1,')).length, 8);
+  assert.equal(rows.filter((r) => r.includes('",0,')).length, 86);
+  assert(rows[0].includes('"Αθήνα, ""Champions"" & <Stars>",10,'));
+  assert(rows.some((r) => r.includes('"\'=SUM(A1:A2)"')));
+  assert(rows.every((r) => r.endsWith(",Final standings")));
+  a.click("print");
+  const body = out.sheet.querySelector("tbody");
+  assert.equal(body.rows.length, 102);
+  assert.equal(body.rows[0].cells[1].textContent, event.names[0]);
+  assert.equal(body.rows[101].cells[3].textContent, "0");
+  assert(!out.sheet.textContent.includes("Current team"));
+  assert(!a.el("#print-report"));
+  a.click("png");
+  await until(() => out.filename.endsWith(".png"), "PNG generated");
+  assert.equal(out.filename, "PongDesk-2027-01-12.png");
+  assert.equal(out.blob.type, "image/png");
+  assert.deepEqual(
+    out.labels
+      .filter((x) => x.x === 168)
+      .slice(1)
+      .map((x) => x.label),
+    Array.from(body.rows, (r) => r.cells[1].textContent),
+  );
+  assert(out.labels.every((x) => x.y < out.height));
+  assert.deepEqual([a.local(), a.history()], before);
+  assert(a.el("#modal").open);
+});
+test("shared exports use the selected snapshot, preserve DQ and do not save changes", async (t) => {
+  const api = transport(),
+    event = fixture(13, true);
+  const row = {
+    id: "22222222-2222-4222-8222-222222222222",
+    payload: event,
+    revision: 8,
+    updated_at: new Date().toISOString(),
+  };
+  api.events.set(row.id, row);
+  const a = laptop(t, api);
+  await a.login();
+  const before = a.local();
+  a.click("shared");
+  await until(() => a.el('[data-do="cloud-event:0"]'), "shared list");
+  a.click("cloud-event:0");
+  const out = captureExports(a);
+  a.click("csv");
+  assert.match(await out.text(), /2027-01-12,DQ,"[^"]+",0,DQ,Final standings/);
+  a.click("print");
+  assert.equal(out.sheet.querySelectorAll("tbody tr").length, 13);
+  assert.equal(a.local(), before);
+  assert.equal(a.history(), null);
+  assert.equal(api.events.get(row.id).revision, 8);
+  assert.equal(api.events.size, 1);
+});
+test("unfinished exports leave undecided points blank and label Challonge as partial", async (t) => {
+  const event = fixture(16);
+  event.actions.length = 2;
+  const a = laptop(t, {}, null, JSON.stringify([event, { ...event, seeds: null, actions: [] }]));
+  const out = captureExports(a);
+  a.click("menu");
+  a.click("archives");
+  a.click("past:0");
+  a.click("csv");
+  const rows = (await out.text()).split("\r\n").slice(1);
+  assert.equal(rows.length, 16);
+  assert.equal(rows.filter((r) => r.startsWith("2027-01-12,,") && r.includes('",,')).length, 15);
+  assert(rows.every((r) => r.endsWith(",In progress")));
+  assert.equal(a.el("#hits").children.length, 16);
+  a.click("archives");
+  a.click("past:1");
+  a.click("csv");
+  assert.equal(out.filename, "PongDesk-2027-01-12-registration.csv");
+  assert.equal((await out.text()).split("\r\n").filter((r) => r.endsWith(",,,Registration")).length, 16);
+  a.click("archives");
+  a.click("published");
+  a.click("published-event:9");
+  a.click("csv");
+  assert.match(await out.text(), /2026-12-15,1,"Tsougrana",10,,Published scoring places only/);
+  a.click("print");
+  assert.match(out.sheet.textContent, /16 scoring teams/);
+});
+test("active results export again after closing a different archived event", async (t) => {
+  const event = fixture(8);
+  event.date = "2027-01-19";
+  const a = laptop(t, {}, JSON.stringify(event), JSON.stringify([fixture(4)]));
+  const out = captureExports(a);
+  a.click("menu");
+  a.click("archives");
+  a.click("past:0");
+  a.el('#modal [data-do="csv"]').click();
+  assert.equal((await out.text()).split("\r\n").length, 5);
+  a.click("cancel");
+  a.el('#stage [data-do="csv"]').click();
+  assert.equal(out.filename, "PongDesk-2027-01-19.csv");
+  assert.equal((await out.text()).split("\r\n").length, 9);
+});

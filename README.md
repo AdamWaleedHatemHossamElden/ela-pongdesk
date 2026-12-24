@@ -11,7 +11,7 @@ An offline-first organiser for Erasmus Life Athens Beer Pong. Optional Supabase 
 5. If a team is missing, open its match and choose **Postpone**. The table becomes available and the match stays out of rotation until you recall it. **Disqualify** advances the opponent and awards the absent team zero points, including in placement matches. Confirm this rule with the event lead before using it.
 6. Use **Undo** to reverse the last action. To fix an older result, open **History**, search by team or match number, select the match and correct the winner. Check the list of affected matches before confirming. Replay those matches with changed pairings. Other tables and results are preserved.
 7. Use table settings to change the table count. Finish the last table's active match before removing it. The semifinal losers compete for third. Quarterfinal losers play off for fifth. Smaller draws automatically advance byes.
-8. **Results** shows confirmed places. After the last match, export CSV or use Print / PDF. Points are 10, 7, 5, 3, 2 and then 1 for places 6–10, including all tied teams. These results are never automatically published.
+8. **Results** shows confirmed places. Use **Export CSV**, **Save PNG** or **Print / PDF** for all teams. Points are 10, 7, 5, 3, 2 and then 1 for places 6–10, including all tied teams. These results are never automatically published.
 
 ## Venue display
 
@@ -26,6 +26,16 @@ Open the published site online before attending the venue so the service worker 
 ## Tournament history
 
 Open **⋯ → Tournament history**. **This laptop** opens previous local snapshots. **Challonge** lists the ten events from 13 October to 15 December 2026 using the published scoring places from the [ELA leaderboard](https://github.com/AdamWaleedHatemHossamElden/ela-beer-pong/blob/f6bac5e7cbfa7635640f9f03efc45175bc18c382/results.js). These are read-only records with links to the original brackets. They do not include every entrant or match.
+
+### Export one tournament
+
+Open **Tournament history → This laptop** or **Shared**, then choose the date. You can export directly from the preview without reopening it, changing the active tournament or uploading a local archive. The same actions are available on **Results**.
+
+- **Export CSV** is best for preparing the weekly leaderboard. Choose **Final standings** and use the event date, place, team, points and match record. Keep every tied team, including all teams tied for ninth. Review spelling variants before merging names. A leading apostrophe protects spreadsheet formula-like names.
+- **Save PNG** creates one full standings image with the event date and every team, including those below the scoring places. For unusually long lists, use the multi-page option.
+- **Print / PDF** prints all teams with repeating headings. Choose **Save as PDF** in the print dialog to keep a file.
+
+Registration and unfinished events show all teams with undecided places and points left blank or marked with a dash. Disqualified teams are marked DQ and receive zero points. Older Challonge exports include published scoring places only. Exports do not update the public leaderboard.
 
 ### Shared events
 

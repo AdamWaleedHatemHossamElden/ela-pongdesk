@@ -1,12 +1,13 @@
 // Cache only this app's static files. Never intercept other GitHub Pages projects.
 const prefix = "ela-pongdesk-static-";
-const cacheName = prefix + "7";
+const cacheName = prefix + "8";
 const root = self.registration.scope;
 const urls = [
   "./",
   "index.html",
   "style.css",
   "app.js",
+  "reports.js",
   "desk.css",
   "desk.js",
   "engine.js",
